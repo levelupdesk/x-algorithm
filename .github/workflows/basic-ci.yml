@@ -1,0 +1,38 @@
+name: Basic CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: basic-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  sanity:
+    name: sanity (json, python syntax, cargo lock)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: JSON manifests parse
+        run: |
+          set -e
+          git ls-files '*package.json' '*tsconfig*.json' | while read -r f; do python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$f" || { echo "invalid JSON: $f"; exit 1; }; done
+      - name: Python syntax
+        run: |
+          if git ls-files '*.py' | grep -q .; then git ls-files '*.py' | xargs python3 -m py_compile; fi
+      - name: Cargo lockfiles consistent
+        run: |
+          set -e
+          for lock in $(git ls-files '*Cargo.lock'); do
+            d=$(dirname "$lock")
+            if [ -f "$d/Cargo.toml" ]; then (cd "$d" && cargo metadata --locked --format-version 1 >/dev/null) || { echo "Cargo.lock out of sync in $d"; exit 1; }; fi
+          done
